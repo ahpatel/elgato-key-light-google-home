@@ -24,9 +24,15 @@ export interface KeyLightBinding {
   fetch(input: string | URL | Request, init?: RequestInit): Promise<Response>;
 }
 
+export interface RateLimiter {
+  limit(options: { key: string }): Promise<{ success: boolean }>;
+}
+
 export interface Env {
   DB: D1Database;
   KEYLIGHT: KeyLightBinding;
+  /** Optional Cloudflare Rate Limiting binding for /oauth/token. */
+  TOKEN_RATE_LIMITER?: RateLimiter;
   /** OAuth Client ID configured in the Google Home Developer Console. */
   GOOGLE_CLIENT_ID: string;
   /** Exact redirect URI Google uses, https://oauth-redirect.googleusercontent.com/r/<project-id>. */

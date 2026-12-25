@@ -226,7 +226,7 @@ If you previously used the fake-OAuth / Local Home SDK guide:
 ## Security model and day-2 operations
 
 - **Access control:** `/oauth/authorize` is gated by Cloudflare Access and checked again in code (`ctx.access`). If someone reaches the Worker through any other hostname, `ctx.access` is absent and the request is rejected.
-- **OAuth:** the client secret is checked with a constant-time comparison. Authorization codes are single-use and expire in 10 minutes. Access tokens are opaque random 256-bit values, expire after 1 hour, and are stored only as SHA-256 hashes in D1. Refresh tokens are also stored hashed and never expire unless revoked.
+- **OAuth:** the token endpoint fails closed if the client ID or secret is missing, rejects empty credentials, and checks the client secret with a constant-time comparison. Request bodies are capped at 8 KB before parsing, and the optional `TOKEN_RATE_LIMITER` binding limits `/oauth/token` to 20 requests per minute per client IP. Authorization codes are single-use and expire in 10 minutes. Access tokens are opaque random 256-bit values, expire after 1 hour, and are stored only as SHA-256 hashes in D1. Refresh tokens are also stored hashed and never expire unless revoked.
 - **Fulfillment:** every `/smarthome` request must carry a valid, unexpired Bearer token. Anything else gets `401`.
 - **Report State:** the Google service account private key is stored only as the Worker secret `GOOGLE_SERVICE_ACCOUNT`. The Worker exchanges a short-lived signed JWT for a HomeGraph access token and never logs the key.
 - **Revoking access:** unlinking in the Google Home app sends `DISCONNECT`, which deletes every token in D1. You can also do it manually:
@@ -274,7 +274,7 @@ src/crypto.ts       Random tokens, SHA-256 hashing, constant-time compare
 src/constants.ts    Device ID and agent user ID
 src/types.ts        Binding and environment types
 schema.sql          D1 tables
-wrangler.jsonc      Worker, D1, VPC Service, custom domain configuration
+wrangler.jsonc      Worker, D1, VPC Service, rate limit, custom domain configuration
 test/               End-to-end tests with a fake light and in-memory SQLite
 scripts/            Icon generator
 assets/icon-144.png App icon for the Google Home Developer Console
@@ -283,5 +283,5 @@ assets/icon-144.png App icon for the Google Home Developer Console
 Run the checks locally (no Cloudflare account needed):
 
 ```bash
-npm run check   # TypeScript typecheck + 16 tests
+npm run check   # TypeScript typecheck + 19 tests
 ```

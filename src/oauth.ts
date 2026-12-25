@@ -192,17 +192,55 @@ export async function handleAuthorize(
   return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, POST" } });
 }
 
+const MAX_TOKEN_BODY_BYTES = 8 * 1024;
+
+class BodyTooLargeError extends Error {}
+
+async function readBodyWithLimit(request: Request, maxBytes: number): Promise<Uint8Array> {
+  const contentLength = request.headers.get("Content-Length");
+  if (contentLength !== null) {
+    const declared = Number(contentLength);
+    if (Number.isFinite(declared) && declared > maxBytes) throw new BodyTooLargeError();
+  }
+  if (!request.body) return new Uint8Array(0);
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      throw new BodyTooLargeError();
+    }
+    chunks.push(value);
+  }
+
+  const body = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return body;
+}
+
 async function readTokenParams(request: Request): Promise<URLSearchParams> {
+  const bytes = await readBodyWithLimit(request, MAX_TOKEN_BODY_BYTES);
+  const text = new TextDecoder().decode(bytes);
   const contentType = request.headers.get("Content-Type") ?? "";
   if (contentType.includes("application/json")) {
-    const body = (await request.json()) as Record<string, unknown> | null;
+    const body = JSON.parse(text) as Record<string, unknown> | null;
     const params = new URLSearchParams();
     for (const [key, value] of Object.entries(body ?? {})) {
       if (typeof value === "string") params.set(key, value);
     }
     return params;
   }
-  return new URLSearchParams(await request.text());
+  return new URLSearchParams(text);
 }
 
 /**
@@ -214,11 +252,39 @@ export async function handleToken(request: Request, env: Env): Promise<Response>
     return new Response("Method Not Allowed", { status: 405, headers: { Allow: "POST" } });
   }
 
+  // Fail closed if the Worker is missing its OAuth client configuration.
+  if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+    console.warn(JSON.stringify({ event: "oauth_config_error" }));
+    return oauthJson({ error: "server_error" }, 500);
+  }
+
+  // Bound unauthenticated work before reading or parsing the request body.
+  if (env.TOKEN_RATE_LIMITER) {
+    const source = request.headers.get("cf-connecting-ip") ?? "unknown";
+    try {
+      const { success } = await env.TOKEN_RATE_LIMITER.limit({ key: `token:${source}` });
+      if (!success) {
+        return oauthJson(
+          { error: "invalid_request", error_description: "Rate limit exceeded" },
+          429,
+        );
+      }
+    } catch {
+      console.warn(JSON.stringify({ event: "rate_limit_error" }));
+    }
+  }
+
   let params: URLSearchParams;
   try {
     params = await readTokenParams(request);
-  } catch {
-    return invalidGrant();
+  } catch (error) {
+    if (error instanceof BodyTooLargeError) {
+      return oauthJson(
+        { error: "invalid_request", error_description: "Request body too large" },
+        413,
+      );
+    }
+    return oauthJson({ error: "invalid_request" }, 400);
   }
 
   let clientId = params.get("client_id") ?? "";

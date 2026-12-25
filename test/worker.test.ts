@@ -273,6 +273,79 @@ test("denying consent redirects back to Google with access_denied", async () => 
   assert.equal(location.searchParams.get("state"), "google-state-123");
 });
 
+test("token endpoint fails closed when client credentials are not configured", async () => {
+  const base = createTestEnv();
+
+  for (const override of [
+    { GOOGLE_CLIENT_SECRET: "" },
+    { GOOGLE_CLIENT_ID: "" },
+  ] as Array<Partial<Env>>) {
+    const env: Env = { ...base, ...override };
+    const response = await requestToken(env, {
+      client_id: override.GOOGLE_CLIENT_ID === "" ? "" : TEST_CLIENT_ID,
+      client_secret: override.GOOGLE_CLIENT_SECRET === "" ? "" : TEST_CLIENT_SECRET,
+      grant_type: "refresh_token",
+      refresh_token: "anything",
+    });
+    assert.equal(response.status, 500);
+    assert.deepEqual(await response.json(), { error: "server_error" });
+  }
+
+  // With credentials configured, empty presented values are rejected.
+  const emptyCredentials = await requestToken(base, {
+    client_id: "",
+    client_secret: "",
+    grant_type: "refresh_token",
+    refresh_token: "anything",
+  });
+  assert.equal(emptyCredentials.status, 401);
+  assert.deepEqual(await emptyCredentials.json(), { error: "invalid_client" });
+});
+
+test("token endpoint rejects oversized request bodies before parsing", async () => {
+  const env = createTestEnv();
+  const response = await requestToken(env, {
+    client_id: TEST_CLIENT_ID,
+    client_secret: TEST_CLIENT_SECRET,
+    grant_type: "refresh_token",
+    refresh_token: "a".repeat(9000),
+  });
+  assert.equal(response.status, 413);
+  assert.deepEqual(await response.json(), {
+    error: "invalid_request",
+    error_description: "Request body too large",
+  });
+});
+
+test("token endpoint returns 429 when the rate limiter rejects a request", async () => {
+  let seenKey = "";
+  const env: Env = {
+    ...createTestEnv(),
+    TOKEN_RATE_LIMITER: {
+      async limit({ key }) {
+        seenKey = key;
+        return { success: false };
+      },
+    },
+  };
+  const response = await requestToken(
+    env,
+    {
+      client_id: TEST_CLIENT_ID,
+      client_secret: TEST_CLIENT_SECRET,
+      grant_type: "refresh_token",
+      refresh_token: "anything",
+    },
+    { "CF-Connecting-IP": "203.0.113.9" },
+  );
+  assert.equal(response.status, 429);
+  assert.deepEqual(await response.json(), {
+    error: "invalid_request",
+    error_description: "Rate limit exceeded",
+  });
+  assert.equal(seenKey, "token:203.0.113.9");
+});
+
 test("smart home fulfillment rejects missing or invalid access tokens", async () => {
   const env = createTestEnv();
   const body = { requestId: "r1", inputs: [{ intent: "action.devices.SYNC" }] };

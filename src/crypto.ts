@@ -21,6 +21,9 @@ export async function sha256Hex(value: string): Promise<string> {
 
 /** Compare two secrets without leaking their contents through timing. */
 export async function constantTimeEqual(a: string, b: string): Promise<boolean> {
+  // Empty values are never valid credentials; refusing them here keeps an
+  // unset environment variable from comparing equal to an empty input.
+  if (!a || !b) return false;
   const [digestA, digestB] = await Promise.all([
     crypto.subtle.digest("SHA-256", encoder.encode(a)),
     crypto.subtle.digest("SHA-256", encoder.encode(b)),
