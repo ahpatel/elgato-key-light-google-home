@@ -1,0 +1,23 @@
+{
+  "name": "elgato-key-light-google-home",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Secure Google Home cloud-to-cloud integration for an Elgato Key Light, hosted on Cloudflare Workers.",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "check": "npm run typecheck && npm test",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0",
+    "wrangler": "^4.125.0"
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "elgato-key-light",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-24",
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {
+    "enabled": true
+  },
+
+  // Custom domain for the Worker. Replace with a hostname on a zone in your
+  // Cloudflare account (Cloudflare creates the DNS record on deploy).
+  "routes": [
+    {
+      "pattern": "keylight.example.com",
+      "custom_domain": true
+    }
+  ],
+
+  "vars": {
+    // Both values are: https://oauth-redirect.googleusercontent.com/r/<PROJECT_ID>
+    // Use the same value you enter as the OAuth Client ID in the Google Home
+    // Developer Console.
+    "GOOGLE_CLIENT_ID": "https://oauth-redirect.googleusercontent.com/r/REPLACE_WITH_PROJECT_ID",
+    "GOOGLE_REDIRECT_URI": "https://oauth-redirect.googleusercontent.com/r/REPLACE_WITH_PROJECT_ID",
+    "DEVICE_NAME": "Key Light"
+  },
+
+  // Created with: npx wrangler d1 create keylight-auth
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "keylight-auth",
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID"
+    }
+  ],
+
+  // Created in Workers VPC > VPC Services (or with `npx wrangler vpc service create`).
+  "vpc_services": [
+    {
+      "binding": "KEYLIGHT",
+      "service_id": "REPLACE_WITH_VPC_SERVICE_ID",
+      "remote": true
+    }
+  ]
+}

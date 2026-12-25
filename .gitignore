@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars
+service-account.json
+wrangler.personal.jsonc
+DEPLOYED.md
+*.log
